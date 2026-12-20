@@ -10,9 +10,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="style.css">
-<script src="core.js" defer></script>
-<script src="app.js" defer></script>
+<link rel="stylesheet" href="style.css?v=040">
+<script src="core.js?v=040" defer></script>
+<script src="app.js?v=040" defer></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -61,7 +61,7 @@
 <p id="connectionStatus" class="subtle">La autorización se realiza directamente con Google. No se guarda tu contraseña.</p>
 <button id="demo" class="secondary" type="button">Volver al modo prueba</button>
 </div>
-<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><div id="waiting"></div><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">Los movimientos de prueba se guardan solamente en este navegador. Cuando se conecte una planilla, los pendientes quedan separados por planilla.</p><a href="privacy.html" class="link">Privacidad</a> · MiCaja 0.3.1</div>
+<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><div id="waiting"></div><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">La copia y los pendientes se guardan en este navegador. Los importes pendientes se excluyen de los totales hasta su confirmación.</p><p class="subtle" id="cacheStatus"></p><button id="clearCache" type="button" class="secondary">Borrar copia local</button><a href="privacy.html" class="link">Privacidad</a> · MiCaja 0.4</div>
 </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal"><button class="nav active" data-open="load" aria-current="page"><span>＋</span>Cargar</button><button class="nav" data-open="history"><span>≡</span>Movimientos</button><button class="nav" data-open="settings"><span>⚙</span>Ajustes</button></nav>

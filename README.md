@@ -27,3 +27,9 @@ Las escrituras rotan el rango con nombre MiCaja_Revision_v2 (H1) en el mismo lot
 
 ## Versión 0.3
 Ajustes permite elegir apariencia automática, clara u oscura. Ocultar importes y contraer el resumen se guardan por navegador. El período es de consulta y no cambia la fecha del formulario. El resumen incluye movimientos confirmados antes de filtrar. Los ingresos excluyen el saldo inicial. El disponible anual corresponde al último mes con datos. Sin datos confirmados se muestra un guion.
+
+## Versión 0.4
+Al iniciar, MiCaja recupera la última lectura guardada exclusivamente para la planilla seleccionada. Esa lectura se marca como copia local. El botón ↻ sincroniza o inicia la autorización de Google directamente. Los nuevos movimientos pueden quedar pendientes sin red o sesión; cada alta se conserva con su UUID y el ID de la planilla en almacenamiento local. Se registra si se intentó enviar antes de iniciar la escritura. Los pendientes sin intento de envío se pueden corregir o quitar. Las escrituras contra registros confirmados requieren conexión y lectura reciente; las altas se verifican por UUID antes de quitar el pendiente. La copia no contiene el token de Google. Se puede borrar desde Ajustes, los pendientes se conservan.
+Si un alta ya tuvo un intento de envío y no se puede resolver con sincronización, Ajustes permite verificarla y quitar exclusivamente la copia pendiente. Si está confirmada, conserva CAJA. Si no está, cambia la revisión de la tabla antes de quitarla para bloquear escrituras anteriores de MiCaja.
+
+Pruebas locales sin Google, con datos simulados: `node tests/offline.test.cjs`.

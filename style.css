@@ -17,3 +17,4 @@
 [data-theme=light] .optional,[data-theme=light] input::placeholder{color:#62736a}
 @media(max-width:380px){.period{grid-template-columns:32px minmax(0,1fr) 65px 32px;gap:3px}.period select{font-size:13px}#overview{padding:10px}.totals div{padding:7px}}
 #quickTheme{width:40px;height:40px;flex:none;padding:0;border-radius:50%;font-size:19px}.top{flex-wrap:wrap}.amount-wrap input{font-size:clamp(21px,6.9vw,34px)}@media(max-width:410px){.top{padding-inline:12px;gap:5px}.top .brand .mark{display:none}.top .brand{font-size:19px}#quickTheme{width:36px;height:36px}}
+#connect{min-width:40px}#connect[aria-label="Sincronizar con Google"]{font-size:25px;line-height:1;border-radius:50%;width:40px;height:40px;padding:0;flex:none}#waiting p .link{margin-left:10px;font-size:12px}#cacheStatus{margin-top:12px}

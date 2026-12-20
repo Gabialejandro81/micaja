@@ -9,9 +9,61 @@ const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem("mc_"+k))??f}catch{return f}};
 const put=(k,v)=>{localStorage.setItem("mc_"+k,JSON.stringify(v));};
 let mode="demo",target=get("target",""),token=null,expiry=0,client=null,busy=false,writeReady=false,config=DEMO_CONFIG,items=get("demo",[]),invalid=0,title="",editing=null,type="Gasto",view="load",loaded=false,session=0;
-let masked=get("masked",false),synced=0,expiryTimer;
+let masked=get("masked",false),synced=0,expiryTimer,fresh=false,cacheProblem=false,queueProblem=false;
+const CACHE_KEY="mc_snapshot_v4",PENDING_PREFIX="mc_pending_v4_";
+const online=()=>navigator.onLine!==false;
+const tokenOK=()=>!!token&&Date.now()<expiry;
+const live=()=>online()&&tokenOK();
+const pendingKey=q=>PENDING_PREFIX+q.sheet+"_"+q.entry.id;
+function validPending(q){
+ const e=q?.entry;
+ return !!(q&&typeof q.sheet==="string"&&/^[A-Za-z0-9_-]{20,}$/.test(q.sheet)&&e&&C.ID.test(e.id)&&C.iso(e.date)&&["Ingreso","Gasto"].includes(e.type)&&Number.isFinite(e.amount)&&e.amount>0&&e.amount<=1e12&&["cat","detail","medium"].every(k=>typeof e[k]==="string")&&e.cat.length&&e.detail.length<=250);
+}
+function queueRead(){
+ const map=new Map();queueProblem=false;
+ const add=(key,q)=>{const existing=map.get(key);if(existing&&!C.same(existing.entry,q.entry))throw Error("Conflicto entre pendientes locales");map.set(key,existing?{...q,attempted:existing.attempted||q.attempted}:q)};
+ try{
+  const legacy=JSON.parse(localStorage.getItem("mc_queue")||"[]");
+  if(!Array.isArray(legacy))throw Error("Cola antigua inválida");
+  for(const q of legacy){if(!validPending(q))throw Error("Movimiento pendiente inválido");add(pendingKey(q),{...q,attempted:true});}
+  for(let i=0;i<localStorage.length;i++){
+   const key=localStorage.key(i);if(!key?.startsWith(PENDING_PREFIX))continue;
+   const q=JSON.parse(localStorage.getItem(key));if(!validPending(q)||pendingKey(q)!==key||typeof q.attempted!=="boolean")throw Error("Movimiento pendiente inválido");
+   add(key,q);
+  }
+ }catch{queueProblem=true}
+ return [...map.values()];
+}
+function migrateQueue(){
+ const q=queueRead();if(queueProblem)throw Error("La cola local no se puede leer completa. No borres los datos del navegador.");
+ for(const e of q){const key=pendingKey(e),current=localStorage.getItem(key);if(!current||JSON.parse(current).attempted!==e.attempted)localStorage.setItem(key,JSON.stringify(e));}
+ localStorage.removeItem("mc_queue");
+}
+function putPending(q){if(!validPending(q))throw Error("Movimiento local inválido.");localStorage.setItem(pendingKey(q),JSON.stringify(q));}
+function dropPending(q){localStorage.removeItem(pendingKey(q));}
+function cachedSnapshot(){
+ try{
+  const s=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");
+  if(!s||s.version!==1||s.sheet!==target||!Array.isArray(s.items)||s.items.length>30000||!Number.isFinite(s.synced)||s.synced<=0||typeof s.title!=="string"||typeof s.ready!=="boolean"||!Number.isInteger(s.invalid)||!["Ingreso","Gasto","medium"].every(k=>Array.isArray(s.cfg?.[k])&&s.cfg[k].length&&s.cfg[k].every(v=>typeof v==="string"))||!s.items.every(e=>C.iso(e.date)&&["Ingreso","Gasto"].includes(e.type)&&Number.isFinite(e.amount)&&e.amount>0&&["cat","detail","medium","id"].every(k=>typeof e[k]==="string")&&Number.isInteger(e.row)&&e.row>=2))return null;
+  return s;
+ }catch{cacheProblem=true;return null;}
+}
+function restoreCache(){
+ const s=cachedSnapshot();if(!s)return false;
+ synced=s.synced;items=s.items;invalid=s.invalid;title=s.title;writeReady=s.ready;loaded=true;config=s.cfg;fresh=false;updateOptions();return true;
+}
+function saveCache(){
+ try{
+  localStorage.setItem(CACHE_KEY,JSON.stringify({version:1,sheet:target,synced,title,ready:writeReady,cfg:config,items,invalid}));
+  cacheProblem=false;
+ }catch{cacheProblem=true}
+}
+function forgetSnapshot(){try{localStorage.removeItem(CACHE_KEY)}catch{throw Error("No se pudo borrar la copia local.");}}
+function wipeMemory(){synced=0;fresh=false;title="";loaded=false;writeReady=false;items=[];invalid=0;config={Gasto:[],Ingreso:[],medium:[]};}
+function expireSession(){token=null;fresh=false;render();}
+
 function price(n){return masked?"****":money.format(n)}
-const pend=()=>get("queue",[]).filter(x=>x.sheet===target),allQueue=()=>get("queue",[]);
+const pend=()=>queueRead().filter(x=>x.sheet===target),allQueue=queueRead;
 function message(s="",error=false){$("notice").hidden=!s;$("notice").textContent=s;$("notice").className=error?"error":"";}
 function formMessage(s="",err=false){$("formMsg").hidden=!s;$("formMsg").textContent=s;$("formMsg").className="form-msg"+(err?" error":"");}
 function setBusy(b){busy=b;render();}
@@ -20,25 +72,50 @@ function updateOptions(cat="",medium=""){setOptions($("category"),config[type]||
 function chooseType(v){type=v;$("expenseType").classList.toggle("active",v==="Gasto");$("incomeType").classList.toggle("active",v==="Ingreso");$("expenseType").setAttribute("aria-pressed",String(v==="Gasto"));$("incomeType").setAttribute("aria-pressed",String(v==="Ingreso"));updateOptions("",$("medium").value);render();}
 function resetForm(keepType=true){editing=null;$("entry").reset();$("date").value=today();if(!keepType)type="Gasto";chooseType(type);formMessage();}
 function show(v){view=v;for(const x of ["load","history","settings"])$(x+"View").hidden=x!==v;document.querySelectorAll(".nav").forEach(el=>{const on=el.dataset.open===v;el.classList.toggle("active",on);if(on)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});window.scrollTo(0,0);render();}
-function listData(){const output=items.slice();if(mode==="cloud")for(const q of pend()){if(!output.some(e=>e.id===q.entry.id))output.push({...q.entry,pending:true});}return output.sort((a,b)=>b.date-a.date||(b.row||0)-(a.row||0));}
+function listData(){const output=items.slice();if(mode==="cloud")for(const q of pend()){if(!output.some(e=>e.id===q.entry.id&&C.same(e,q.entry)))output.push({...q.entry,pending:true,attempted:q.attempted});}return output.sort((a,b)=>b.date-a.date||Number(!!b.pending)-Number(!!a.pending)||(b.row||0)-(a.row||0));}
 function node(tag,cls,s){const d=document.createElement(tag);if(cls)d.className=cls;if(s!==undefined)d.textContent=s;return d;}
-function list(el,rows){el.replaceChildren();if(!rows.length){el.append(node("div","empty","Todavía no hay movimientos para mostrar."));return;}for(const e of rows){const inc=e.type==="Ingreso",d=node("article","record "+(inc?"income":"expense"));d.append(node("span","bubble",inc?"+":"−"));const inf=node("div","item-info");inf.append(node("b","",e.cat||"Sin categoría"));const dt=C.iso(e.date).split("-").reverse().join("/");inf.append(node("small","",[dt,e.detail,e.medium,e.pending?"Pendiente de sincronizar":""].filter(Boolean).join(" · ")));d.append(inf,node("div","value",(inc?"+":"−")+price(e.amount)));if(!e.pending&&(mode==="demo"||C.ID.test(e.id))){const a=node("div","actions");const edit=node("button","","Editar"),del=node("button","","Borrar");edit.type=del.type="button";edit.disabled=del.disabled=busy||mode==="cloud"&&!writeReady;edit.onclick=()=>beginEdit(e);del.onclick=()=>removeEntry(e);a.append(edit,del);d.append(a);}el.append(d);}}
+function list(el,rows){
+ el.replaceChildren();if(!rows.length){el.append(node("div","empty","Todavía no hay movimientos para mostrar."));return;}
+ const pendingIds=new Set(mode==="cloud"?pend().map(q=>q.entry.id):[]);
+ for(const e of rows){
+ const inc=e.type==="Ingreso",d=node("article","record "+(inc?"income":"expense"));d.append(node("span","bubble",inc?"+":"−"));const inf=node("div","item-info");inf.append(node("b","",e.cat||"Sin categoría"));const dt=C.iso(e.date).split("-").reverse().join("/");
+ inf.append(node("small","",[dt,e.detail,e.medium,e.pending?(e.attempted?"Pendiente de confirmar en Google":"Pendiente de sincronizar"):""].filter(Boolean).join(" · ")));d.append(inf,node("div","value",(inc?"+":"−")+price(e.amount)));
+ const local=e.pending&&!e.attempted,remote=!e.pending&&C.ID.test(e.id),mayEdit=mode==="demo"||local||remote;
+ if(mayEdit){
+ const controls=node("div","actions"),edit=node("button","","Editar"),del=node("button","",local?"Quitar":"Borrar");edit.type=del.type="button";
+ edit.disabled=del.disabled=busy||(mode==="cloud"&&(queueProblem||(local?!writeReady:!writeReady||!fresh||!live()||pendingIds.has(e.id))));
+ edit.onclick=()=>beginEdit(e);del.onclick=()=>removeEntry(e);controls.append(edit,del);d.append(controls);}
+ el.append(d);
+ }
+}
 function render(){
  document.body.classList.toggle("hidden-money",masked);
  $("mask").textContent=masked?"Mostrar $":"Ocultar $";
  $("mask").setAttribute("aria-pressed",String(masked));
- $("lastSync").textContent=mode==="cloud"&&synced?"Última lectura · "+new Date(synced).toLocaleString("es-AR"):"";
+ $("lastSync").textContent=mode==="cloud"&&synced?"Última lectura · "+new Date(synced).toLocaleString("es-AR",{hour12:false}):"";
  $("lastSync").hidden=!$("lastSync").textContent;
  $("waiting").replaceChildren();
- if(mode==="cloud")for(const {entry:x} of pend())$("waiting").append(node("p","subtle",[C.iso(x.date),x.type,x.cat,x.detail,price(x.amount),x.medium].filter(Boolean).join(" · ")));
+ if(mode==="cloud")for(const q of pend()){
+ const x=q.entry,p=node("p","subtle",[C.iso(x.date),x.type,x.cat,x.detail,price(x.amount),x.medium,q.attempted?"A confirmar":"Sin enviar"].filter(Boolean).join(" · "));
+ if(!q.attempted){
+ const edit=node("button","link","Editar"),del=node("button","link","Quitar");edit.type=del.type="button";edit.disabled=busy||queueProblem||!writeReady;del.disabled=busy||queueProblem;edit.onclick=()=>beginEdit({...x,pending:true,attempted:false});del.onclick=()=>removeEntry({...x,pending:true,attempted:false});p.append(edit,del);
+ }else{
+ const settle=node("button","link","Verificar / quitar");settle.type="button";settle.disabled=busy||queueProblem||!live();settle.onclick=()=>settlePending(q);p.append(settle);
+ }
+ $("waiting").append(p);
+ }
  const cloud=mode==="cloud",p=cloud?pend():[];
- $("connect").textContent=cloud?(token?"Google conectado":"Conectar Google"):"Modo prueba";
- $("banner").textContent=!cloud?"Modo prueba · Los movimientos no se envían a Finanzas.":!token?"Sesión pendiente · Tocá Ajustes para autorizar Google.":!loaded?"Google Sheets · Conectá para leer CAJA.":!writeReady?"Solo lectura · Falta habilitar el identificador de MiCaja en la planilla.":title+" · "+(p.length?p.length+" pendiente(s)":"CAJA conectada");
- $("banner").className="banner "+(!cloud?"demo":!writeReady||p.length?"warn":"");
+ $("connect").textContent=cloud?"↻":"Modo prueba";
+ $("connect").title=cloud?"Sincronizar con Google":"Configurar Google Sheets";$("connect").setAttribute("aria-label",$("connect").title);$("connect").disabled=busy;
+ const current=cloud&&fresh&&live();
+ $("banner").textContent=!cloud?"Modo prueba · Los movimientos no se envían a Finanzas.":!loaded?"Google Sheets · Tocá ↻ para realizar la primera sincronización.":!writeReady?title+" · Solo lectura":title+" · "+(current?"CAJA conectada":"Última copia guardada · Tocá ↻ para actualizar")+(p.length?" · "+p.length+" pendiente(s)":"")+(queueProblem?" · Revisá los pendientes en Ajustes":"");
+ $("banner").className="banner "+(!cloud?"demo":!current||!writeReady||p.length?"warn":"");
+ $("clearCache").disabled=busy;
+ $("cacheStatus").textContent=queueProblem?"Hay datos pendientes que no se pueden leer. No borres los datos locales.":cacheProblem?"No se pudo guardar o leer la copia local. Los pendientes se conservan por separado.":cachedSnapshot()?"La última lectura de CAJA está guardada en este navegador.":"Sin copia local de la planilla seleccionada.";
  $("save").textContent=busy?"Procesando…":editing?"Guardar cambios":type==="Gasto"?"Guardar gasto":"Guardar ingreso";
  $("formTitle").textContent=editing?"Editar movimiento":"Nuevo movimiento";
  $("cancelEdit").hidden=!editing;
- $("save").disabled=busy||(cloud&&!writeReady);$("authorize").disabled=busy;$("demo").disabled=busy;$("retry").disabled=busy||!cloud;$("refresh").disabled=busy;
+ $("save").disabled=busy||(cloud&&(queueProblem||(!writeReady&&!editing?.pending)||(editing&&!editing.pending&&(!live()||!fresh))));$("authorize").disabled=busy;$("demo").disabled=busy;$("retry").disabled=busy||!cloud;$("refresh").disabled=busy;
  for(const id of ["expenseType","incomeType","amount","date","category","medium","detail","cancelEdit"])$(id).disabled=busy;
  $("pendingInfo").textContent=p.length+" pendiente(s) de esta planilla. "+allQueue().length+" pendiente(s) en total en este navegador.";
  summary(listData());
@@ -80,7 +157,7 @@ function summary(sorted){
  $("balanceLabel").textContent=m||!last?"Disponible total":"Disponible al cierre de "+months[+last.slice(5)].toLowerCase();
  $("available").textContent=ready&&last?price((Math.round(b.initial*100)+Math.round(b.income*100)-Math.round(b.expense*100))/100):"—";
  $("initial").textContent=ready&&m&&b.initial?"Saldo inicial incluido en el disponible · "+price(b.initial):"";
- $("warnings").textContent=!ready?"Conectá Google para consultar los saldos.":[!last?"Sin movimientos confirmados.":"",period.length>confirmed.length?"Los pendientes quedan fuera de los totales.":"",invalid?"Hay filas inválidas en CAJA.":""].filter(Boolean).join(" ");
+ $("warnings").textContent=!ready?"Tocá ↻ para obtener los datos de Google.":[mode==="cloud"&&(!fresh||!live())?"Totales de la última lectura.":"",!last?"Sin movimientos confirmados.":"",period.length>confirmed.length?"Los pendientes quedan fuera de los totales.":"",invalid?"Hay filas inválidas en CAJA.":""].filter(Boolean).join(" ");
  list($("recent"),period.slice(0,5));
  const term=C.norm($("search").value),ft=$("filterType").value,cat=$("byCat").value;
  const group=period.filter(e=>!ft||e.type===ft);
@@ -90,12 +167,17 @@ function summary(sorted){
  $("historyInfo").textContent=filtered.length+" de "+period.length+" movimientos · El resumen incluye todo el período.";
  if(view==="history")list($("history"),filtered);else $("history").replaceChildren();
 }
-function requireToken(){if(!token||Date.now()>=expiry){token=null;throw Error("Sesión vencida. Volvé a conectar con Google; no se perderán los pendientes.");}}
+function requireToken(){if(!tokenOK()){token=null;fresh=false;throw Error("Sesión vencida. Tocá ↻ para conectar con Google.");}}
 async function api(path,method="GET",body){
  requireToken();const requestToken=token,requestTarget=target;
- const r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(requestTarget)+path,{method,headers:{Authorization:"Bearer "+requestToken,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})});
- if(r.status===401){token=null;throw Error("Sesión vencida. Volvé a conectar con Google.");}
- if(r.status===403)throw Error("Google no permite el acceso. Verificá la cuenta, los permisos de la planilla y la API de Sheets.");
+ const controller=typeof AbortController==="function"?new AbortController():null;
+ const timer=controller?setTimeout(()=>controller.abort(),25000):null;
+ let r;
+ try{r=await fetch("https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(requestTarget)+path,{method,headers:{Authorization:"Bearer "+requestToken,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),...(controller?{signal:controller.signal}:{})});}
+ catch(e){if(e.name==="AbortError")throw Error("Google tardó en responder. Tocá ↻ para revisar los pendientes.");throw e;}
+ finally{if(timer!==null)clearTimeout(timer);}
+ if(r.status===401){token=null;fresh=false;throw Error("Sesión vencida. Tocá ↻ para conectar con Google.");}
+ if(r.status===403){token=null;fresh=false;throw Error("Google no permite el acceso. Tocá ↻ y verificá la cuenta y los permisos de la planilla.");}
  if(r.status===400&&method==="POST")throw Error("No se confirmó la escritura. Actualizá y revisá los pendientes. Otra sesión pudo modificar CAJA.");
  if(!r.ok)throw Error("Google Sheets respondió con error "+r.status+". Verificá antes de volver a intentar.");
  return r.json();
@@ -112,13 +194,17 @@ async function snapshot(){
  const table=meta.sheets.find(x=>x.properties.title==="CAJA").tables?.find(t=>!t.range.startRowIndex&&!t.range.startColumnIndex&&t.range.endColumnIndex===8);
  const rev=meta.namedRanges?.find(n=>n.name==="MiCaja_Revision_v2");
  if(rev&&(rev.range.sheetId!==ca.sheetId||rev.range.startColumnIndex!==7||rev.range.endColumnIndex!==8||rev.range.endRowIndex!==1))throw Error("Revisá el rango de control de MiCaja.");
- const ready=C.schema(rows)&&!!table,cfg=C.config(bc,m);
+ const cfg=C.config(bc,m);
  const {out,invalid:bad}=C.records(rows);
+ const ids=new Set();let dup=false;
+ for(const row of rows.slice(1)){if(!C.present(row[7]))continue;const id=String(row[7]);if(ids.has(id))dup=true;ids.add(id);}
+ const last=rows.reduce((n,r,i)=>i>0&&[0,2,3,4,5,6,7].some(j=>C.present(r[j]))?i+1:n,1);
+ const ready=C.schema(rows)&&!!table&&table.range.endRowIndex>=last&&!dup&&!bad;
  return {table,rev,rows,ready,cfg,items:out,invalid:bad,range:r,max,gid:ca.sheetId,title:meta.properties.title};
 }
-function apply(s){synced=Date.now();items=s.items;invalid=s.invalid;title=s.title;writeReady=s.ready;loaded=true;const cat=$("category").value,medium=$("medium").value;config=s.cfg;updateOptions(cat,medium);$("connectionStatus").textContent="Planilla: "+title+(s.ready?" · escritura habilitada.":" · lectura OK. La columna H debe estar preparada antes de permitir escrituras.");render();}
+function apply(s){synced=Date.now();items=s.items;invalid=s.invalid;title=s.title;writeReady=s.ready;loaded=true;fresh=true;const cat=$("category").value,medium=$("medium").value;config=s.cfg;updateOptions(cat,medium);saveCache();$("connectionStatus").textContent="Planilla: "+title+(s.ready?" · escritura habilitada.":" · lectura disponible. Revisá la estructura de CAJA, los identificadores y las filas inválidas antes de escribir.");render();}
 async function refresh(){const s=await snapshot();apply(s);return s;}
-function assertReady(s){if(!s.ready)throw Error("La columna H no está habilitada para MiCaja. No se realizó ninguna escritura.");}
+function assertReady(s){if(!s.ready)throw Error("CAJA no superó la validación de estructura, IDs o movimientos. No se realizó ninguna escritura.");}
 function rawRecord(s,row){return s.items.find(e=>e.row===row);}
 function revision(s){
  const range={sheetId:s.gid,startRowIndex:0,endRowIndex:1,startColumnIndex:7,endColumnIndex:8};
@@ -139,38 +225,93 @@ async function write(s,row,e,extra=[]){
 }
 async function addOne(q){
  const s=await snapshot();assertReady(s);const had=C.find(s.rows,q.entry.id);
- if(had){if(!rawRecord(s,had)||!C.same(rawRecord(s,had),q.entry))throw Error("El ID ya existe con datos diferentes. No se duplicará ni sobrescribirá.");return;}
+ if(had){if(!rawRecord(s,had)||!C.same(rawRecord(s,had),q.entry))throw Error("El ID ya existe con datos diferentes. No se duplicará ni sobrescribirá.");return s;}
  C.validate(q.entry,s.cfg);
  const [raw]=await ranges([s.range],"FORMULA");
  if(!C.schema(raw))throw Error("Cambió la estructura de CAJA.");if(!C.find(raw,q.entry.id)){
  const full=[0,2,3,4,5,6,7].some(i=>C.present(raw[s.max-1]?.[i]));
  if(full&&!C.correctFormula(raw[s.max-1]?.[1],s.max))throw Error("Revisá la fórmula de la última fila.");
  const row=full?s.max+1:C.nextRow(raw,s.max);
+ if(!q.attempted){const latest=pend().find(p=>p.entry.id===q.entry.id);if(!latest||!C.same(latest.entry,q.entry)||latest.attempted)throw Error("El pendiente cambió en otra pestaña. Actualizá y volvé a intentar.");q={...q,attempted:true};putPending(q);} // Persistir ANTES de una solicitud que podría quedar sin respuesta.
  await write(s,row,q.entry,full?expand(s):[]);
  }
  const check=await snapshot(),found=C.find(check.rows,q.entry.id);
  if(!found||!rawRecord(check,found)||!C.same(rawRecord(check,found),q.entry))throw Error("No se pudo verificar el envío. El movimiento sigue pendiente.");
+ return check;
 }
 async function sendQueue(){
- for(const q of pend()){await addOne(q);put("queue",allQueue().filter(x=>!(x.sheet===q.sheet&&x.entry.id===q.entry.id)));}
+ migrateQueue();
+ for(const q of pend()){
+  const verified=await addOne(q);
+  apply(verified); // Mantener visibles los datos confirmados aunque falle una lectura posterior.
+  dropPending(q);
+ }
+ render();
 }
-async function lock(fn){if(navigator.locks)return navigator.locks.request("micaja-"+target,fn);return fn();}
-async function sync(showMessage=true){
+async function settlePending(q){
+ if(busy)return;if(!live()){message("Tocá ↻ para conectar con Google.",true);return;}
+ if(!confirm("Si Google ya recibió este movimiento, se mantendrá en CAJA. Si nunca llegó, se quitará de los pendientes de este dispositivo. ¿Continuar?"))return;
+ setBusy(true);
+ try{await lock(async()=>{
+ migrateQueue();const latest=pend().find(p=>p.entry.id===q.entry.id);if(!latest||!latest.attempted||!C.same(latest.entry,q.entry))throw Error("El pendiente cambió. Revisalo nuevamente.");
+ const s=await snapshot();assertReady(s);const row=C.find(s.rows,q.entry.id);
+ if(row){
+ if(!rawRecord(s,row)||!C.same(rawRecord(s,row),q.entry))throw Error("El ID existe en CAJA con otros datos. Revisalo antes de eliminar el pendiente.");
+ apply(s);dropPending(latest);message("El movimiento ya estaba confirmado en Google. Se conservó.");
+ }else{
+ // Rotar la revisión invalida cualquier escritura antigua que todavía no se haya aplicado.
+ await api(":batchUpdate","POST",{requests:revision(s)});
+ const check=await snapshot(),found=C.find(check.rows,q.entry.id);
+ if(found){if(!rawRecord(check,found)||!C.same(rawRecord(check,found),q.entry))throw Error("El movimiento apareció con datos diferentes. Se conservó el pendiente.");apply(check);dropPending(latest);message("Google había recibido el movimiento. Se conservó.");}
+ else{apply(check);dropPending(latest);message("Google no tenía el movimiento. Pendiente quitado del dispositivo.");}
+ }
+ });}catch(e){fresh=false;message(e.message,true);}finally{setBusy(false);}
+}
+async function lock(fn){if(navigator.locks)return navigator.locks.request("micaja-v4",()=>navigator.locks.request("micaja-"+target,fn));return fn();}
+async function sync(showMessage=true,returnToLoad=false){
  if(busy)return;if(mode!=="cloud"){items=get("demo",[]);render();return;}
+ if(!live()){fresh=false;message(online()?"Tocá ↻ para conectar con Google.":"Sin Internet. Los movimientos pendientes siguen en tu dispositivo.",true);render();return;}
  setBusy(true);let err=null;
- try{await lock(async()=>{await refresh();if(pend().length&&writeReady){try{await sendQueue();}catch(e){err=e;}await refresh();}});if(err)throw err;message(showMessage?"Datos actualizados.":"");if(!showMessage&&writeReady)show("load");}
- catch(e){message(e.message,true);$("connectionStatus").textContent=e.message;}
+ try{await lock(async()=>{await refresh();if(pend().length&&writeReady){try{await sendQueue();}catch(e){err=e;}await refresh();}});if(err)throw err;message(pend().length?"Datos actualizados. Quedan pendientes de sincronizar.":showMessage?"Datos actualizados.":"");if(!pend().length&&/^(Guardado en este dispositivo|Quedó pendiente|Pendiente actualizado)/.test($("formMsg").textContent))formMessage();if(returnToLoad&&writeReady)show("load");}
+ catch(e){fresh=false;message(e.message,true);$("connectionStatus").textContent=e.message;}
  finally{setBusy(false);}
+}
+function syncAction(){
+ if(busy)return;
+ if(mode!=="cloud"||!target){show("settings");return;}
+ if(!online()){fresh=false;message("Sin Internet. Podés cargar movimientos pendientes.",true);render();return;}
+ if(tokenOK()){sync();return;}
+ authorizeTarget(target,false);
 }
 function connect(){
  if(busy)return;
- let id;try{id=C.sheetId($("target").value);if(id!==target&&pend().length)throw Error("Sincronizá los pendientes antes de cambiar de planilla.");put("target",id);}catch(e){message(e.message,true);return;}
- if(!window.google?.accounts?.oauth2){message("Google todavía no cargó. Revisá Internet y volvé a intentar.",true);return;}
- synced=0;target=id;mode="cloud";put("mode","cloud");title="";loaded=false;writeReady=false;token=null;items=[];invalid=0;config={Gasto:[],Ingreso:[],medium:[]};resetForm();message("Completá la autorización en Google.");const stamp=++session;setBusy(true);
- client=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:r=>{if(stamp!==session)return;setBusy(false);if(r.error||!r.access_token){message("Google no autorizó la conexión: "+(r.error||"sin token"),true);return;}token=r.access_token;expiry=Date.now()+Math.max(0,Number(r.expires_in||3600)-60)*1000;clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{token=null;message("Sesión vencida. Tocá Ajustes y luego Conectar con Google para continuar.",true);render();},Math.max(0,expiry-Date.now()));sync(false);},error_callback:e=>{if(stamp!==session)return;setBusy(false);message("No se completó la ventana de Google: "+(e.type||"error"),true);}});
- try{client.requestAccessToken({prompt:""});}catch(e){setBusy(false);message(e.message,true);}
+ let id;try{id=C.sheetId($("target").value);if(id!==target&&pend().length)throw Error("Sincronizá los pendientes antes de cambiar de planilla.");if(queueProblem)throw Error("Revisá la cola local antes de cambiar de planilla.");}catch(e){message(e.message,true);return;}
+ if(mode==="cloud"&&id===target&&live()){sync(false,true);return;}
+ authorizeTarget(id,true);
 }
-function demo(){if(busy)return;if(pend().length&&!confirm("Hay movimientos pendientes. Seguirán guardados en este navegador. ¿Volver al modo prueba?"))return;++session;clearTimeout(expiryTimer);synced=0;token=null;mode="demo";put("mode","demo");writeReady=false;items=get("demo",[]);invalid=0;config=DEMO_CONFIG;loaded=false;title="";resetForm(false);message("Modo prueba local. No se modificó ninguna planilla.");show("load");}
+function authorizeTarget(id,returnToLoad){
+ if(busy)return;
+ if(!online()){message("Sin Internet. Volvé a intentar cuando tengas conexión.",true);return;}
+ if(!window.google?.accounts?.oauth2){message("Google todavía no cargó. Revisá Internet y volvé a intentar.",true);return;}
+ const changed=mode!=="cloud"||target!==id;
+ try{
+ if(changed){put("target",id);put("mode","cloud");}
+ }catch(e){message("No se pudieron guardar los ajustes locales.",true);return;}
+ if(changed){target=id;mode="cloud";wipeMemory();restoreCache();resetForm();$("target").value=target;}
+ clearTimeout(expiryTimer);token=null;fresh=false;message("Completá la autorización en Google.");const stamp=++session;
+ setBusy(true);
+ try{
+ client=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:r=>{
+  if(stamp!==session)return;setBusy(false);
+  if(r.error||!r.access_token){message("Google no autorizó la conexión. Tocá ↻ para volver a intentar.",true);return;}
+  token=r.access_token;expiry=Date.now()+Math.max(0,Number(r.expires_in||3600)-60)*1000;
+  clearTimeout(expiryTimer);expiryTimer=setTimeout(expireSession,Math.max(0,expiry-Date.now()));
+  sync(false,returnToLoad);
+ },error_callback:()=>{if(stamp!==session)return;setBusy(false);message("Se cerró la autorización. Tus datos locales siguen disponibles.",true);}});
+ client.requestAccessToken({prompt:""});
+ }catch(e){setBusy(false);message(e.message,true);}
+}
+function demo(){if(busy)return;if(pend().length&&!confirm("Hay movimientos pendientes. Seguirán guardados en este navegador. ¿Volver al modo prueba?"))return;++session;clearTimeout(expiryTimer);synced=0;fresh=false;token=null;mode="demo";put("mode","demo");writeReady=false;items=get("demo",[]);invalid=0;config=DEMO_CONFIG;loaded=false;title="";resetForm(false);message("Modo prueba local. No se modificó ninguna planilla.");show("load");}
 async function save(e){
  e.preventDefault();if(busy)return;
  let data,old=editing;
@@ -179,28 +320,43 @@ async function save(e){
  if(mode==="demo"){
   try{const now=get("demo",[]);if(old){const at=now.findIndex(x=>x.id===old.id);if(at<0||!C.same(now[at],old))throw Error("El movimiento cambió. Volvé a abrirlo.");now[at]=data;}else now.push(data);put("demo",now);items=now;resetForm();formMessage("Guardado en modo prueba.");render();}catch(err){formMessage(err.message,true);}return;
  }
- if(!writeReady){formMessage("La planilla está en solo lectura.",true);return;}
+ if(!writeReady&&!old?.pending){formMessage("Primero sincronizá la planilla habilitada.",true);return;}
+ if(queueProblem){formMessage("No se puede leer toda la cola local. No borres los datos del navegador.",true);return;}
  setBusy(true);message();try{
-  if(old){
+  if(old?.pending){
+   await lock(async()=>{migrateQueue();const q=pend().find(x=>x.entry.id===old.id);if(!q||q.attempted||!C.same(q.entry,old))throw Error("El pendiente se modificó o pudo haberse enviado. Sincronizá antes de editar.");putPending({...q,entry:data});});
+   resetForm();render();formMessage("Pendiente actualizado en este dispositivo.");
+   if(live()){await lock(sendQueue);formMessage("Movimiento guardado y verificado en Google Sheets.");}
+  }else if(old){
+   if(!fresh||!live())throw Error("Sincronizá con Google antes de editar un movimiento confirmado.");
    await lock(async()=>{const s=await snapshot();assertReady(s);C.validate(data,s.cfg);const row=C.find(s.rows,old.id);if(!row||!rawRecord(s,row)||!C.same(rawRecord(s,row),old))throw Error("El movimiento cambió o ya no existe. Actualizá antes de editar.");await write(s,row,data);const after=await refresh(),found=C.find(after.rows,data.id);if(!found||!C.same(rawRecord(after,found)||{},data))throw Error("No se pudo confirmar el cambio; actualizá antes de editar de nuevo.");});
    resetForm();formMessage("Cambio verificado en Google Sheets.");
   }else{
-   await lock(async()=>{put("queue",[...allQueue(),{sheet:target,entry:data}]);});resetForm();render();await lock(async()=>{await sendQueue();await refresh();});formMessage("Movimiento guardado y verificado en Google Sheets.");
+   await lock(async()=>{migrateQueue();putPending({sheet:target,entry:data,attempted:false});});resetForm();render();
+   if(live()){await lock(sendQueue);formMessage("Movimiento guardado y verificado en Google Sheets.");}
+   else formMessage("Guardado en este dispositivo. Tocá ↻ para sincronizar.");
   }
- }catch(err){formMessage(old?err.message:(pend().some(x=>x.entry.id===data.id)?"Quedó pendiente. No lo cargues de nuevo: sincronizá desde Ajustes. "+err.message:err.message),true);}
+ }catch(err){if(mode==="cloud")fresh=false;formMessage(pend().some(x=>x.entry.id===data.id)?"Quedó pendiente. No lo cargues de nuevo. Tocá ↻ para sincronizar. "+err.message:err.message,true);}
  finally{setBusy(false);}
 }
-function beginEdit(e){if(busy||e.pending)return;editing=e;type=e.type;chooseType(type);$("date").value=C.iso(e.date);$("amount").value=groupAmount(e.amount.toFixed(2).replace(".",","));$("detail").value=e.detail;updateOptions(e.cat,e.medium);formMessage();show("load");}
+function beginEdit(e){if(busy||e.attempted||mode==="cloud"&&!e.pending&&(!fresh||!live()))return;editing=e;type=e.type;chooseType(type);$("date").value=C.iso(e.date);$("amount").value=groupAmount(e.amount.toFixed(2).replace(".",","));$("detail").value=e.detail;updateOptions(e.cat,e.medium);formMessage();show("load");}
 async function removeEntry(e){
- if(busy||e.pending||!confirm("¿Borrar "+e.cat+" por "+price(e.amount)+"?"))return;
+ if(busy||e.attempted||mode==="cloud"&&!e.pending&&(!fresh||!live())||!confirm((e.pending?"¿Quitar el pendiente de este dispositivo? ":"¿Borrar ")+e.cat+" por "+price(e.amount)+"?"))return;
  setBusy(true);try{
-  if(mode==="demo"){const now=get("demo",[]),found=now.find(x=>x.id===e.id);if(!found||!C.same(found,e))throw Error("El movimiento cambió. Actualizá antes de borrar.");items=now.filter(x=>x.id!==e.id);put("demo",items);}
+  if(e.pending){
+   await lock(async()=>{migrateQueue();const q=pend().find(x=>x.entry.id===e.id);if(!q||q.attempted||!C.same(q.entry,e))throw Error("No se puede confirmar que este movimiento nunca se envió. Sincronizá primero.");dropPending(q);});
+  }else if(mode==="demo"){const now=get("demo",[]),found=now.find(x=>x.id===e.id);if(!found||!C.same(found,e))throw Error("El movimiento cambió. Actualizá antes de borrar.");items=now.filter(x=>x.id!==e.id);put("demo",items);}
   else await lock(async()=>{const s=await snapshot();assertReady(s);const row=C.find(s.rows,e.id);if(!row||!C.same(rawRecord(s,row)||{},e))throw Error("El movimiento cambió o ya no existe. No se borró.");await write(s,row,null);const after=await refresh();if(C.find(after.rows,e.id))throw Error("No se pudo confirmar el borrado. Actualizá antes de repetirlo.");});
-  if(editing?.id===e.id)resetForm();message(mode==="demo"?"Movimiento de prueba borrado.":"Borrado verificado. La fórmula Mes quedó intacta.");
- }catch(err){message(err.message,true);}finally{setBusy(false);}
+  if(editing?.id===e.id)resetForm();message(e.pending?"Pendiente quitado del dispositivo.":mode==="demo"?"Movimiento de prueba borrado.":"Borrado verificado. La fórmula Mes quedó intacta.");
+ }catch(err){if(mode==="cloud")fresh=false;message(err.message,true);}finally{setBusy(false);}
 }
-$("expenseType").onclick=()=>chooseType("Gasto");$("incomeType").onclick=()=>chooseType("Ingreso");$("entry").onsubmit=save;$("cancelEdit").onclick=()=>resetForm();$("connect").onclick=()=>show("settings");
-$("authorize").onclick=connect;$("demo").onclick=demo;$("refresh").onclick=()=>sync();$("retry").onclick=()=>sync();
+$("expenseType").onclick=()=>chooseType("Gasto");$("incomeType").onclick=()=>chooseType("Ingreso");$("entry").onsubmit=save;$("cancelEdit").onclick=()=>resetForm();$("connect").onclick=syncAction;
+$("authorize").onclick=connect;$("demo").onclick=demo;$("refresh").onclick=syncAction;$("retry").onclick=syncAction;
+$("clearCache").onclick=async()=>{
+ if(busy||!confirm("¿Borrar la última copia de movimientos de este navegador? Los pendientes se conservan."))return;
+ try{await lock(async()=>forgetSnapshot());cacheProblem=false;if(mode==="cloud"){++session;clearTimeout(expiryTimer);token=null;wipeMemory();resetForm();}message("Copia local borrada. Los pendientes se conservaron.");render();}
+ catch(e){message(e.message,true);}
+};
 document.querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>el.classList.contains("nav")?show(el.dataset.open):$("details").click());for(const id of ["search","filterType","byCat"])$(id).addEventListener("input",render);
 $("target").value=target;months.forEach((name,i)=>$("month").add(new Option(name,String(i))));
 for(let y=2100;y>=2000;y--)$("year").add(new Option(String(y),String(y)));
@@ -212,8 +368,9 @@ $("now").onclick=()=>selectPeriod(today().slice(0,4),+today().slice(5,7));
 $("month").onchange=$("year").onchange=()=>selectPeriod($("year").value,$("month").value);
 $("fold").onclick=()=>{folded=!folded;put("folded",folded);render()};
 $("details").onclick=()=>{selectPeriod($("year").value,$("month").value);show("history")};
-if(target&&get("mode","cloud")==="cloud"){mode="cloud";items=[];config={Gasto:[],Ingreso:[],medium:[]};}resetForm(false);render();
-window.addEventListener("storage",e=>{if(e.key==="mc_demo"&&mode==="demo"&&!busy){items=get("demo",[]);render();}if(e.key==="mc_queue"&&!busy)render();});
+if(target&&get("mode","cloud")==="cloud"){mode="cloud";wipeMemory();restoreCache();}
+resetForm(false);render();
+window.addEventListener("storage",e=>{if(e.key==="mc_demo"&&mode==="demo"&&!busy){items=get("demo",[]);render();}if((e.key==="mc_queue"||e.key?.startsWith(PENDING_PREFIX))&&!busy)render();if(e.key===CACHE_KEY&&mode==="cloud"&&!busy){const s=cachedSnapshot();if(s){const cat=$("category").value,medium=$("medium").value;restoreCache();updateOptions(cat,medium);fresh=false;render();}else if(!e.newValue){wipeMemory();updateOptions();render();}}});
 $("mask").onclick=()=>{masked=!masked;put("masked",masked);render()};
 function groupAmount(raw){
  const [integer,decimal]=raw.split(",");
@@ -246,5 +403,7 @@ amt.oninput=e=>{
 };
 amt.onblur=()=>{try{amt.value=groupAmount(C.amount(amt.value.replace(/,$/,"")).toFixed(2).replace(".",","))}catch{}};
 $("quickTheme").onclick=()=>{$("theme").value=document.documentElement.dataset.theme==="dark"?"light":"dark";$("theme").onchange()};
-window.addEventListener("online",()=>{if(mode==="cloud"&&pend().length&&!busy){if(token&&Date.now()<expiry)sync();else message("Internet disponible. Reconectá Google para sincronizar.",true)}});
-if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+window.addEventListener("offline",()=>{fresh=false;render()});
+window.addEventListener("online",()=>{if(mode==="cloud"&&!busy){if(tokenOK())sync();else {render();if(pend().length)message("Internet disponible. Tocá ↻ para sincronizar los pendientes.");}}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&mode==="cloud"&&!busy){if(!tokenOK())expireSession();else if(online()&&pend().length)sync();else render();}});
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{}));
