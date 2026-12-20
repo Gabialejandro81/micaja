@@ -1,2 +1,23 @@
-# micaja
-Aplicación personal de ingresos y gastos.
+# MiCaja
+
+Aplicación web personal de ingresos y gastos. Independiente de MisTarjetas.
+
+- Modo prueba local y conexión Google Sheets vía OAuth 2.0 (GIS).
+- CAJA: fecha (A), mes calculado (B, no se toca), tipo, categoría, detalle, monto, medio y MiCaja ID (H).
+- CONFIG: ingresos B, medios C, gastos M.
+- Importes positivos para ambos tipos; saldo inicial separado del ingreso mensual.
+- Envío con ID UUID persistente hasta verificarlo, reintento sin reinsertar un ID ya confirmado.
+- Lectura de movimientos manuales; edición y borrado solo de los creados por MiCaja. Borrado de celdas de entrada conservando B, sin eliminar filas.
+- El repositorio no contiene datos financieros, ID de planilla ni tokens. El cliente OAuth es un identificador público.
+
+## Puesta en marcha
+1. Activar GitHub Pages desde main, raíz.
+2. Abrir la aplicación y probar el modo local.
+3. Conectar primero una **copia de Finanzas**. H1 debe decir exactamente MiCaja ID y H debe estar libre e integrado al rango de movimientos, incluyendo cualquier ordenamiento o tabla existente. No preparar la planilla real hasta validar.
+4. Probar alta, actualización, borrado y fórmulas con datos ficticios. Verificar hoja CAJA y Dashboard.
+5. Solo después conectar la planilla real preparada.
+
+**Limitación:** Google Sheets no ofrece una transacción de lectura/escritura condicional para estas operaciones. No editar u ordenar CAJA desde otro dispositivo mientras MiCaja guarda un movimiento. El bloqueo local evita simultaneidad entre pestañas compatibles del mismo navegador. Si falla la conexión, sincronizar antes de repetir. No se guardan contraseñas ni secretos. La app usa la sesión temporal de Google; al reabrir puede pedir autorización.
+
+## Archivos
+index.html, style.css, core.js, app.js, manifest.webmanifest, sw.js, iconos y aviso de privacidad.

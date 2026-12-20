@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101917">
+<meta name="description" content="Carga personal de ingresos y gastos en Google Sheets.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>MiCaja</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="core.js" defer></script>
+<script src="app.js" defer></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">$</span><div>Mi<span>Caja</span><small>Ingresos y gastos</small></div></div><button id="connect" class="top-button" type="button">Modo prueba</button></header>
+<main>
+<div id="banner" role="status" class="banner demo">Modo prueba · Los movimientos no se envían a Finanzas.</div>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+<section id="loadView" aria-labelledby="formTitle">
+<div class="section-title"><h1 id="formTitle">Nuevo movimiento</h1><button type="button" class="link" id="cancelEdit" hidden>Cancelar edición</button></div>
+<form id="entry" class="card">
+<div class="types" role="group" aria-label="Tipo de movimiento">
+<button id="expenseType" class="type expense active" type="button" aria-pressed="true">− Gasto</button>
+<button id="incomeType" class="type income" type="button" aria-pressed="false">+ Ingreso</button>
+</div>
+<label for="amount">Importe</label>
+<div class="amount-wrap"><span>$</span><input id="amount" inputmode="decimal" placeholder="0,00" autocomplete="off" required maxlength="20"></div>
+<div class="grid">
+<div><label for="date">Fecha</label><input id="date" type="date" required></div>
+<div><label for="category">Categoría</label><select id="category" required><option value="">Seleccionar</option></select></div>
+</div>
+<label for="detail">Detalle <span class="optional">opcional</span></label><input id="detail" placeholder="¿En qué fue?" maxlength="250" autocomplete="off">
+<label for="medium">Cuenta / medio <span class="optional">opcional</span></label><select id="medium"><option value="">Sin especificar</option></select>
+<button class="primary" id="save" type="submit">Guardar gasto</button>
+<p class="form-msg" id="formMsg" aria-live="polite" hidden></p>
+</form>
+<div class="section-title recent-title"><h2>Últimos movimientos</h2><button class="link" type="button" data-open="history">Ver todos →</button></div>
+<div id="recent"></div>
+</section>
+<section id="historyView" hidden aria-labelledby="historyTitle">
+<div class="section-title"><h1 id="historyTitle">Movimientos</h1><button id="refresh" class="link" type="button">Actualizar</button></div>
+<div class="card filters"><div class="grid"><div><label for="month">Mes</label><input id="month" type="month"></div><div><label for="filterType">Tipo</label><select id="filterType"><option value="">Todos</option><option>Gasto</option><option>Ingreso</option></select></div></div><label for="search">Buscar</label><input type="search" id="search" placeholder="Categoría o detalle"></div>
+<div class="totals"><div class="income-total"><small>Ingresos</small><strong id="incomeTotal">$ 0</strong></div><div class="expense-total"><small>Gastos</small><strong id="expenseTotal">$ 0</strong></div></div>
+<p id="initial" class="subtle" hidden></p><p id="historyInfo" class="subtle"></p><div id="history"></div>
+</section>
+<section id="settingsView" hidden aria-labelledby="settingsTitle">
+<div class="section-title"><h1 id="settingsTitle">Conexión</h1></div>
+<div class="card"><h2>Google Sheets</h2><p class="subtle">Ingresá el enlace de una copia de Finanzas para hacer las primeras pruebas.</p>
+<label for="target">Planilla de Google Sheets</label><input id="target" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url" autocomplete="off">
+<button class="primary" id="authorize" type="button">Conectar con Google</button>
+<p id="connectionStatus" class="subtle">La autorización se realiza directamente con Google. No se guarda tu contraseña.</p>
+<button id="demo" class="secondary" type="button">Volver al modo prueba</button>
+</div>
+<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">Los movimientos de prueba se guardan solamente en este navegador. Cuando se conecte una planilla, los pendientes quedan separados por planilla.</p><a href="privacy.html" class="link">Privacidad</a></div>
+</section>
+</main>
+<nav class="bottom" aria-label="Navegación principal"><button class="nav active" data-open="load" aria-current="page"><span>＋</span>Cargar</button><button class="nav" data-open="history"><span>≡</span>Movimientos</button><button class="nav" data-open="settings"><span>⚙</span>Conexión</button></nav>
+</body></html>

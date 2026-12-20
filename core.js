@@ -1,0 +1,23 @@
+/* MiCaja: reglas de datos, sin dependencias de interfaz. */
+(function (root) {
+"use strict";
+const DAY=86400000, EPOCH=Date.UTC(1899,11,30);
+const ID=/^mc_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const norm=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+const present=v=>v!==undefined&&v!==null&&v!=="";
+function serial(iso){if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))throw Error("Fecha inválida.");const [y,m,d]=iso.split("-").map(Number);const t=Date.UTC(y,m-1,d);if(y<2000||y>2100||new Date(t).toISOString().slice(0,10)!==iso)throw Error("Fecha inválida.");return Math.round((t-EPOCH)/DAY);}
+function iso(s){if(!Number.isInteger(s)||s<36526||s>73415)return "";return new Date(EPOCH+s*DAY).toISOString().slice(0,10);}
+function amount(s){s=String(s).trim();if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(s))throw Error("Ingresá un importe válido, por ejemplo 12500,50.");const n=Number(s.replace(/\./g,"").replace(",","."));if(!Number.isFinite(n)||n<=0||n>1e12)throw Error("El importe tiene que ser mayor a cero y menor o igual a un billón.");return Math.round(n*100)/100;}
+function sheetId(s){s=String(s).trim();const match=s.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})(?:[/?#]|$)/);if(match)return match[1];if(/^[A-Za-z0-9_-]{20,}$/.test(s))return s;throw Error("Pegá el enlace de una planilla de Google Sheets o su ID.");}
+function schema(rows){const h=rows[0]||[];const expected=["fecha","mes","tipo","categoria","detalle","monto","cuenta / medio"];if(!expected.every((x,i)=>norm(h[i])===x))throw Error("La estructura de CAJA no coincide con la esperada (A:G). No se escribirá ningún dato.");return norm(h[7])==="micaja id";}
+function config(bc,m){if(norm(bc[0]?.[0])!=="ingresos"||norm(bc[0]?.[1])!=="medios de pago"||norm(m[0]?.[0])!=="gastos")throw Error("CONFIG no tiene los encabezados esperados.");const clean=a=>[...new Set(a.filter(present).map(x=>String(x).trim()).filter(Boolean))];const c={Ingreso:clean(bc.slice(1).map(r=>r[0])),Gasto:clean(m.slice(1).map(r=>r[0])),medium:clean(bc.slice(1).map(r=>r[1]))};if(!c.Ingreso.length||!c.Gasto.length||!c.medium.length)throw Error("Faltan categorías o medios de pago en CONFIG.");return c;}
+function records(rows){let out=[],invalid=0;for(let i=1;i<rows.length;i++){const r=rows[i]||[];if(![0,2,3,4,5,6,7].some(j=>present(r[j])))continue;if(!iso(r[0])||!["Ingreso","Gasto"].includes(r[2])||!Number.isFinite(r[5])||r[5]<=0){invalid++;continue;}out.push({date:r[0],type:r[2],cat:String(r[3]??""),detail:String(r[4]??""),amount:r[5],medium:String(r[6]??""),id:String(r[7]??""),row:i+1});}return {out,invalid};}
+function same(a,b){return ["date","type","cat","detail","amount","medium","id"].every(k=>a[k]===b[k]);}
+function find(rows,id){let hits=[];for(let i=1;i<rows.length;i++)if(rows[i]?.[7]===id)hits.push(i+1);if(hits.length>1)throw Error("ID duplicado en CAJA. No se modificará ninguna fila.");return hits[0]||null;}
+function correctFormula(f,row){if(typeof f!=="string")return false;return f.replace(/\s/g,"").replace(/,/g,";").toUpperCase()===('=IF(A'+row+'="";"";TEXT(A'+row+';"MM-YY"))');}
+function nextRow(raw,max){let last=1;for(let i=1;i<raw.length;i++)if([0,2,3,4,5,6,7].some(j=>present(raw[i]?.[j])))last=i+1;const row=last+1;if(row>max||!correctFormula(raw[row-1]?.[1],row))throw Error("No hay una fila libre con la fórmula Mes esperada. No se cambió CAJA.");return row;}
+function validate(e,c){if(!iso(e.date)||!["Ingreso","Gasto"].includes(e.type)||!c[e.type].includes(e.cat)||!Number.isFinite(e.amount)||e.amount<=0||e.amount>1e12||Math.abs(e.amount*100-Math.round(e.amount*100))>0.01||e.detail.length>250||(e.medium&&!c.medium.includes(e.medium))||!ID.test(e.id))throw Error("Revisá fecha, categoría, importe y medio de pago; CONFIG pudo cambiar.");return e;}
+function buildRequests(gid,row,e){const cell=v=>v===null||v===""?{}:{userEnteredValue:typeof v==="number"?{numberValue:v}:{stringValue:v}};const part=(col,vs)=>({updateCells:{start:{sheetId:gid,rowIndex:row-1,columnIndex:col},rows:[{values:vs.map(cell)}],fields:"userEnteredValue"}});return [part(0,[e?e.date:null]),part(2,e?[e.type,e.cat,e.detail,e.amount,e.medium,e.id]:Array(6).fill(null))];}
+function totals(rows){const t={income:0,expense:0,initial:0};for(const e of rows){const k=e.type==="Gasto"?"expense":norm(e.cat)==="saldo inicial"?"initial":"income";t[k]+=Math.round(e.amount*100);}return Object.fromEntries(Object.entries(t).map(([k,v])=>[k,v/100]));}
+root.MiCajaCore={norm,present,serial,iso,amount,sheetId,schema,config,records,same,find,correctFormula,nextRow,validate,buildRequests,totals,ID};
+})(globalThis);
