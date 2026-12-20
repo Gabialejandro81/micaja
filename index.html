@@ -20,6 +20,13 @@
 <main>
 <div id="banner" role="status" class="banner demo">Modo prueba · Los movimientos no se envían a Finanzas.</div>
 <div id="lastSync" class="subtle"></div><div id="notice" role="status" aria-live="polite" hidden></div>
+<section id="overview" class="card">
+<div class="section-title"><h2>Resumen</h2><button class="link" id="fold" aria-controls="figures">Contraer</button></div>
+<div class="period"><button aria-label="Período anterior" id="prev">‹</button><select id="month" aria-label="Mes"></select><select id="year" aria-label="Año"></select><button aria-label="Período siguiente" id="next">›</button></div>
+<div id="figures"><div class="totals"><div class="income-total"><small id="inLabel">Ingresos del mes</small><strong id="incomeTotal"></strong></div><div class="expense-total"><small id="outLabel">Gastos del mes</small><strong id="expenseTotal"></strong></div></div>
+<div id="balance"><small id="balanceLabel">Disponible total</small><strong id="available"></strong></div>
+<div class="subtle" id="initial"></div><div class="subtle" id="warnings"></div></div>
+<div class="periodActions"><button class="link" id="now">Mes actual</button><button class="link" id="details">Ver movimientos →</button></div></section>
 <section id="loadView" aria-labelledby="formTitle">
 <div class="section-title"><h1 id="formTitle">Nuevo movimiento</h1><button type="button" class="link" id="cancelEdit" hidden>Cancelar edición</button></div>
 <form id="entry" class="card">
@@ -38,25 +45,24 @@
 <button class="primary" id="save" type="submit">Guardar gasto</button>
 <p class="form-msg" id="formMsg" aria-live="polite" hidden></p>
 </form>
-<div class="section-title recent-title"><h2>Últimos movimientos</h2><button class="link" type="button" data-open="history">Ver todos →</button></div>
+<div class="section-title recent-title"><h2>Movimientos del período</h2><button class="link" type="button" data-open="history">Ver todos →</button></div>
 <div id="recent"></div>
 </section>
 <section id="historyView" hidden aria-labelledby="historyTitle">
 <div class="section-title"><h1 id="historyTitle">Movimientos</h1><button id="refresh" class="link" type="button">Actualizar</button></div>
-<div class="card filters"><div class="grid"><div><label for="month">Mes</label><input id="month" type="month"></div><div><label for="filterType">Tipo</label><select id="filterType"><option value="">Todos</option><option>Gasto</option><option>Ingreso</option></select></div></div><label for="search">Buscar</label><input type="search" id="search" placeholder="Categoría o detalle"></div>
-<div class="totals"><div class="income-total"><small>Ingresos</small><strong id="incomeTotal">$ 0</strong></div><div class="expense-total"><small>Gastos</small><strong id="expenseTotal">$ 0</strong></div></div>
-<p id="initial" class="subtle" hidden></p><p id="historyInfo" class="subtle"></p><div id="history"></div>
+<div class="card filters"><div class="grid"><div><label for="byCat">Categoría</label><select id="byCat"></select></div><div><label for="filterType">Tipo</label><select id="filterType"><option value="">Todos</option><option>Gasto</option><option>Ingreso</option></select></div></div><label for="search">Buscar</label><input type="search" id="search" placeholder="Categoría o detalle"></div>
+<p id="historyInfo" class="subtle"></p><div id="history"></div>
 </section>
 <section id="settingsView" hidden aria-labelledby="settingsTitle">
-<div class="section-title"><h1 id="settingsTitle">Conexión</h1></div>
+<div class="section-title"><h1 id="settingsTitle">Configuración</h1></div><div class="card"><label for="theme">Apariencia</label><select id="theme"><option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
 <div class="card"><h2>Google Sheets</h2><p class="subtle">Usá la copia de prueba hasta completar la verificación.</p>
 <label for="target">Planilla de Google Sheets</label><input id="target" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url" autocomplete="off">
 <button class="primary" id="authorize" type="button">Conectar con Google</button>
 <p id="connectionStatus" class="subtle">La autorización se realiza directamente con Google. No se guarda tu contraseña.</p>
 <button id="demo" class="secondary" type="button">Volver al modo prueba</button>
 </div>
-<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><div id="waiting"></div><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">Los movimientos de prueba se guardan solamente en este navegador. Cuando se conecte una planilla, los pendientes quedan separados por planilla.</p><a href="privacy.html" class="link">Privacidad</a> · MiCaja 0.2</div>
+<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><div id="waiting"></div><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">Los movimientos de prueba se guardan solamente en este navegador. Cuando se conecte una planilla, los pendientes quedan separados por planilla.</p><a href="privacy.html" class="link">Privacidad</a> · MiCaja 0.3</div>
 </section>
 </main>
-<nav class="bottom" aria-label="Navegación principal"><button class="nav active" data-open="load" aria-current="page"><span>＋</span>Cargar</button><button class="nav" data-open="history"><span>≡</span>Movimientos</button><button class="nav" data-open="settings"><span>⚙</span>Conexión</button></nav>
+<nav class="bottom" aria-label="Navegación principal"><button class="nav active" data-open="load" aria-current="page"><span>＋</span>Cargar</button><button class="nav" data-open="history"><span>≡</span>Movimientos</button><button class="nav" data-open="settings"><span>⚙</span>Ajustes</button></nav>
 </body></html>

@@ -10,7 +10,7 @@ const get=(k,f)=>{try{return JSON.parse(localStorage.getItem("mc_"+k))??f}catch{
 const put=(k,v)=>{localStorage.setItem("mc_"+k,JSON.stringify(v));};
 let mode="demo",target=get("target",""),token=null,expiry=0,client=null,busy=false,writeReady=false,config=DEMO_CONFIG,items=get("demo",[]),invalid=0,title="",editing=null,type="Gasto",view="load",loaded=false,session=0;
 let masked=get("masked",false),synced=0,expiryTimer;
-function price(n){return masked?"••••":money.format(n)}
+function price(n){return masked?"****":money.format(n)}
 const pend=()=>get("queue",[]).filter(x=>x.sheet===target),allQueue=()=>get("queue",[]);
 function message(s="",error=false){$("notice").hidden=!s;$("notice").textContent=s;$("notice").className=error?"error":"";}
 function formMessage(s="",err=false){$("formMsg").hidden=!s;$("formMsg").textContent=s;$("formMsg").className="form-msg"+(err?" error":"");}
@@ -33,7 +33,7 @@ function render(){
  if(mode==="cloud")for(const {entry:x} of pend())$("waiting").append(node("p","subtle",[C.iso(x.date),x.type,x.cat,x.detail,price(x.amount),x.medium].filter(Boolean).join(" · ")));
  const cloud=mode==="cloud",p=cloud?pend():[];
  $("connect").textContent=cloud?(token?"Google conectado":"Conectar Google"):"Modo prueba";
- $("banner").textContent=!cloud?"Modo prueba · Los movimientos no se envían a Finanzas.":!token?"Sesión pendiente · Tocá Conexión para autorizar Google.":!loaded?"Google Sheets · Conectá para leer CAJA.":!writeReady?"Solo lectura · Falta habilitar el identificador de MiCaja en la planilla.":title+" · "+(p.length?p.length+" pendiente(s)":"CAJA conectada");
+ $("banner").textContent=!cloud?"Modo prueba · Los movimientos no se envían a Finanzas.":!token?"Sesión pendiente · Tocá Ajustes para autorizar Google.":!loaded?"Google Sheets · Conectá para leer CAJA.":!writeReady?"Solo lectura · Falta habilitar el identificador de MiCaja en la planilla.":title+" · "+(p.length?p.length+" pendiente(s)":"CAJA conectada");
  $("banner").className="banner "+(!cloud?"demo":!writeReady||p.length?"warn":"");
  $("save").textContent=busy?"Procesando…":editing?"Guardar cambios":type==="Gasto"?"Guardar gasto":"Guardar ingreso";
  $("formTitle").textContent=editing?"Editar movimiento":"Nuevo movimiento";
@@ -41,13 +41,51 @@ function render(){
  $("save").disabled=busy||(cloud&&!writeReady);$("authorize").disabled=busy;$("demo").disabled=busy;$("retry").disabled=busy||!cloud;$("refresh").disabled=busy;
  for(const id of ["expenseType","incomeType","amount","date","category","medium","detail","cancelEdit"])$(id).disabled=busy;
  $("pendingInfo").textContent=p.length+" pendiente(s) de esta planilla. "+allQueue().length+" pendiente(s) en total en este navegador.";
- const sorted=listData();list($("recent"),sorted.slice(0,5));
- const monthly=sorted.filter(x=>C.iso(x.date).startsWith($("month").value)&&!x.pending);
- const total=C.totals(monthly);$("incomeTotal").textContent=price(total.income);$("expenseTotal").textContent=price(total.expense);$("initial").hidden=!total.initial;$("initial").textContent="Saldo inicial (separado de ingresos): "+price(total.initial);
- const term=C.norm($("search").value),ft=$("filterType").value;
- const filtered=sorted.filter(e=>(!$("month").value||C.iso(e.date).startsWith($("month").value))&&(!ft||e.type===ft)&&(!term||C.norm([e.cat,e.detail,e.medium].join(" ")).includes(term)));
- $("historyInfo").textContent=filtered.length+" movimiento(s) · Totales del mes sin pendientes"+(invalid?" · "+invalid+" fila(s) no válidas en CAJA":"");
- list($("history"),filtered);
+ summary(listData());
+}
+let folded=get("folded",false);
+const systemDark=window.matchMedia("(prefers-color-scheme: dark)");
+function theme(){
+ const dark=$("theme").value==="dark"||($("theme").value==="auto"&&systemDark.matches);
+ document.documentElement.dataset.theme=dark?"dark":"light";
+ document.querySelector('meta[name="theme-color"]').content=dark?"#101917":"#f3f7f4";
+}
+const months=["Todo el año","Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+function selectPeriod(y,m){
+ $("year").value=String(y);$("month").value=String(m);
+ $("byCat").value="";$("search").value="";$("filterType").value="";render();
+}
+function step(n){
+ let m=+$("month").value,y=+$("year").value;
+ if(!m)y+=n;else {m+=n;if(m===13){m=1;y++}else if(!m){m=12;y--}}
+ if(y>=2000&&y<=2100)selectPeriod(y,m);
+}
+function summary(sorted){
+ const m=+$("month").value,y=$("year").value;
+ const key=y+(m?"-"+String(m).padStart(2,"0"):"");
+ const period=sorted.filter(x=>C.iso(x.date).startsWith(key)),confirmed=period.filter(x=>!x.pending);
+ const t=C.totals(confirmed),last=confirmed.length?C.iso(confirmed[0].date).slice(0,7):"";
+ const b=m?t:C.totals(confirmed.filter(x=>C.iso(x.date).startsWith(last)));
+ const ready=mode==="demo"||loaded;
+ $("overview").hidden=view==="settings";
+ $("prev").disabled=+y===2000&&m<=1;$("next").disabled=+y===2100&&(!m||m===12);
+ $("fold").textContent=folded?"Expandir":"Contraer";$("fold").setAttribute("aria-expanded",String(!folded));$("figures").hidden=folded;
+ $("details").hidden=view==="history";$("now").hidden=key===today().slice(0,7);
+ $("inLabel").textContent=m?"Ingresos del mes":"Ingresos del año";
+ $("outLabel").textContent=m?"Gastos del mes":"Gastos del año";
+ $("incomeTotal").textContent=ready?price(t.income):"—";$("expenseTotal").textContent=ready?price(t.expense):"—";
+ $("balanceLabel").textContent=m||!last?"Disponible total":"Disponible al cierre de "+months[+last.slice(5)].toLowerCase();
+ $("available").textContent=ready&&last?price((Math.round(b.initial*100)+Math.round(b.income*100)-Math.round(b.expense*100))/100):"—";
+ $("initial").textContent=ready&&m&&b.initial?"Saldo inicial incluido en el disponible · "+price(b.initial):"";
+ $("warnings").textContent=!ready?"Conectá Google para consultar los saldos.":[!last?"Sin movimientos confirmados.":"",period.length>confirmed.length?"Los pendientes quedan fuera de los totales.":"",invalid?"Hay filas inválidas en CAJA.":""].filter(Boolean).join(" ");
+ list($("recent"),period.slice(0,5));
+ const term=C.norm($("search").value),ft=$("filterType").value,cat=$("byCat").value;
+ const group=period.filter(e=>!ft||e.type===ft);
+ const cats=[...new Set(group.map(e=>e.cat.trim()||"Sin categoría"))].sort((a,b)=>a.localeCompare(b,"es"));
+ setOptions($("byCat"),cats,"Todas",cat);
+ const filtered=group.filter(e=>(!$("byCat").value||(e.cat.trim()||"Sin categoría")===$("byCat").value)&&(!term||C.norm([e.cat,e.detail,e.medium].join(" ")).includes(term)));
+ $("historyInfo").textContent=filtered.length+" de "+period.length+" movimientos · El resumen incluye todo el período.";
+ if(view==="history")list($("history"),filtered);else $("history").replaceChildren();
 }
 function requireToken(){if(!token||Date.now()>=expiry){token=null;throw Error("Sesión vencida. Volvé a conectar con Google; no se perderán los pendientes.");}}
 async function api(path,method="GET",body){
@@ -126,7 +164,7 @@ function connect(){
  let id;try{id=C.sheetId($("target").value);if(id!==target&&pend().length)throw Error("Sincronizá los pendientes antes de cambiar de planilla.");put("target",id);}catch(e){message(e.message,true);return;}
  if(!window.google?.accounts?.oauth2){message("Google todavía no cargó. Revisá Internet y volvé a intentar.",true);return;}
  synced=0;target=id;mode="cloud";put("mode","cloud");title="";loaded=false;writeReady=false;token=null;items=[];invalid=0;config={Gasto:[],Ingreso:[],medium:[]};resetForm();message("Completá la autorización en Google.");const stamp=++session;setBusy(true);
- client=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:r=>{if(stamp!==session)return;setBusy(false);if(r.error||!r.access_token){message("Google no autorizó la conexión: "+(r.error||"sin token"),true);return;}token=r.access_token;expiry=Date.now()+Math.max(0,Number(r.expires_in||3600)-60)*1000;clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{token=null;message("Sesión vencida. Tocá Conexión y luego Conectar con Google para continuar.",true);render();},Math.max(0,expiry-Date.now()));sync(false);},error_callback:e=>{if(stamp!==session)return;setBusy(false);message("No se completó la ventana de Google: "+(e.type||"error"),true);}});
+ client=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:r=>{if(stamp!==session)return;setBusy(false);if(r.error||!r.access_token){message("Google no autorizó la conexión: "+(r.error||"sin token"),true);return;}token=r.access_token;expiry=Date.now()+Math.max(0,Number(r.expires_in||3600)-60)*1000;clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>{token=null;message("Sesión vencida. Tocá Ajustes y luego Conectar con Google para continuar.",true);render();},Math.max(0,expiry-Date.now()));sync(false);},error_callback:e=>{if(stamp!==session)return;setBusy(false);message("No se completó la ventana de Google: "+(e.type||"error"),true);}});
  try{client.requestAccessToken({prompt:""});}catch(e){setBusy(false);message(e.message,true);}
 }
 function demo(){if(busy)return;if(pend().length&&!confirm("Hay movimientos pendientes. Seguirán guardados en este navegador. ¿Volver al modo prueba?"))return;++session;clearTimeout(expiryTimer);synced=0;token=null;mode="demo";put("mode","demo");writeReady=false;items=get("demo",[]);invalid=0;config=DEMO_CONFIG;loaded=false;title="";resetForm(false);message("Modo prueba local. No se modificó ninguna planilla.");show("load");}
@@ -146,7 +184,7 @@ async function save(e){
   }else{
    await lock(async()=>{put("queue",[...allQueue(),{sheet:target,entry:data}]);});resetForm();render();await lock(async()=>{await sendQueue();await refresh();});formMessage("Movimiento guardado y verificado en Google Sheets.");
   }
- }catch(err){formMessage(old?err.message:(pend().some(x=>x.entry.id===data.id)?"Quedó pendiente. No lo cargues de nuevo: sincronizá desde Conexión. "+err.message:err.message),true);}
+ }catch(err){formMessage(old?err.message:(pend().some(x=>x.entry.id===data.id)?"Quedó pendiente. No lo cargues de nuevo: sincronizá desde Ajustes. "+err.message:err.message),true);}
  finally{setBusy(false);}
 }
 function beginEdit(e){if(busy||e.pending)return;editing=e;type=e.type;chooseType(type);$("date").value=C.iso(e.date);$("amount").value=String(e.amount).replace(".",",");$("detail").value=e.detail;updateOptions(e.cat,e.medium);formMessage();show("load");}
@@ -160,8 +198,18 @@ async function removeEntry(e){
 }
 $("expenseType").onclick=()=>chooseType("Gasto");$("incomeType").onclick=()=>chooseType("Ingreso");$("entry").onsubmit=save;$("cancelEdit").onclick=()=>resetForm();$("connect").onclick=()=>show("settings");
 $("authorize").onclick=connect;$("demo").onclick=demo;$("refresh").onclick=()=>sync();$("retry").onclick=()=>sync();
-document.querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>show(el.dataset.open));for(const id of ["search","month","filterType"])$(id).addEventListener("input",render);
-$("target").value=target;$("month").value=today().slice(0,7);if(target&&get("mode","cloud")==="cloud"){mode="cloud";items=[];config={Gasto:[],Ingreso:[],medium:[]};}resetForm(false);render();
+document.querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>el.classList.contains("nav")?show(el.dataset.open):$("details").click());for(const id of ["search","filterType","byCat"])$(id).addEventListener("input",render);
+$("target").value=target;months.forEach((name,i)=>$("month").add(new Option(name,String(i))));
+for(let y=2100;y>=2000;y--)$("year").add(new Option(String(y),String(y)));
+$("year").value=today().slice(0,4);$("month").value=String(+today().slice(5,7));
+$("theme").value=get("theme","auto");theme();systemDark.addEventListener("change",theme);
+$("theme").onchange=()=>{put("theme",$("theme").value);theme()};
+$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);
+$("now").onclick=()=>selectPeriod(today().slice(0,4),+today().slice(5,7));
+$("month").onchange=$("year").onchange=()=>selectPeriod($("year").value,$("month").value);
+$("fold").onclick=()=>{folded=!folded;put("folded",folded);render()};
+$("details").onclick=()=>{selectPeriod($("year").value,$("month").value);show("history")};
+if(target&&get("mode","cloud")==="cloud"){mode="cloud";items=[];config={Gasto:[],Ingreso:[],medium:[]};}resetForm(false);render();
 window.addEventListener("storage",e=>{if(e.key==="mc_demo"&&mode==="demo"&&!busy){items=get("demo",[]);render();}if(e.key==="mc_queue"&&!busy)render();});
 $("mask").onclick=()=>{masked=!masked;put("masked",masked);render()};
 $("amount").onblur=()=>{const field=$("amount");try{field.value=C.amount(field.value).toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2})}catch{}};

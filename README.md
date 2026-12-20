@@ -24,3 +24,6 @@ index.html, style.css, core.js, app.js, manifest.webmanifest, sw.js, iconos y av
 
 ## Versión 0.2
 Las escrituras rotan el rango con nombre MiCaja_Revision_v2 (H1) en el mismo lote que los datos. Una revisión desactualizada bloquea el lote. Actualizá todos los dispositivos antes de usar esta versión. No ordenes ni edites manualmente mientras se guarda. La tabla completa se amplía de a 100 filas si coincide con el final de CAJA. El modo prueba cierra la sesión local sin revocar el permiso compartido. La reconexión a Internet reintenta altas pendientes con la página abierta y la sesión vigente. Si la sesión venció, volvé a autorizar Google. Los importes ocultos solo tienen protección visual.
+
+## Versión 0.3
+Ajustes permite elegir apariencia automática, clara u oscura. Ocultar importes y contraer el resumen se guardan por navegador. El período es de consulta y no cambia la fecha del formulario. El resumen incluye movimientos confirmados antes de filtrar. Los ingresos excluyen el saldo inicial. El disponible anual corresponde al último mes con datos. Sin datos confirmados se muestra un guion.
