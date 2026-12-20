@@ -21,3 +21,6 @@ Aplicación web personal de ingresos y gastos. Independiente de MisTarjetas.
 
 ## Archivos
 index.html, style.css, core.js, app.js, manifest.webmanifest, sw.js, iconos y aviso de privacidad.
+
+## Versión 0.2
+Las escrituras rotan el rango con nombre MiCaja_Revision_v2 (H1) en el mismo lote que los datos. Una revisión desactualizada bloquea el lote. Actualizá todos los dispositivos antes de usar esta versión. No ordenes ni edites manualmente mientras se guarda. La tabla completa se amplía de a 100 filas si coincide con el final de CAJA. El modo prueba cierra la sesión local sin revocar el permiso compartido. La reconexión a Internet reintenta altas pendientes con la página abierta y la sesión vigente. Si la sesión venció, volvé a autorizar Google. Los importes ocultos solo tienen protección visual.

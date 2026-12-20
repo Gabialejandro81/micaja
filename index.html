@@ -16,10 +16,10 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true">$</span><div>Mi<span>Caja</span><small>Ingresos y gastos</small></div></div><button id="connect" class="top-button" type="button">Modo prueba</button></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">$</span><div>Mi<span>Caja</span><small>Ingresos y gastos</small></div></div><button id="mask" class="top-button" type="button">Ocultar $</button><button id="connect" class="top-button" type="button">Modo prueba</button></header>
 <main>
 <div id="banner" role="status" class="banner demo">Modo prueba · Los movimientos no se envían a Finanzas.</div>
-<div id="notice" role="status" aria-live="polite" hidden></div>
+<div id="lastSync" class="subtle"></div><div id="notice" role="status" aria-live="polite" hidden></div>
 <section id="loadView" aria-labelledby="formTitle">
 <div class="section-title"><h1 id="formTitle">Nuevo movimiento</h1><button type="button" class="link" id="cancelEdit" hidden>Cancelar edición</button></div>
 <form id="entry" class="card">
@@ -28,7 +28,7 @@
 <button id="incomeType" class="type income" type="button" aria-pressed="false">+ Ingreso</button>
 </div>
 <label for="amount">Importe</label>
-<div class="amount-wrap"><span>$</span><input id="amount" inputmode="decimal" placeholder="0,00" autocomplete="off" required maxlength="20"></div>
+<div class="amount-wrap"><span>$</span><input id="amount" type="text" inputmode="decimal" placeholder="0,00" autocomplete="off" required maxlength="20"></div>
 <div class="grid">
 <div><label for="date">Fecha</label><input id="date" type="date" required></div>
 <div><label for="category">Categoría</label><select id="category" required><option value="">Seleccionar</option></select></div>
@@ -49,13 +49,13 @@
 </section>
 <section id="settingsView" hidden aria-labelledby="settingsTitle">
 <div class="section-title"><h1 id="settingsTitle">Conexión</h1></div>
-<div class="card"><h2>Google Sheets</h2><p class="subtle">Ingresá el enlace de una copia de Finanzas para hacer las primeras pruebas.</p>
+<div class="card"><h2>Google Sheets</h2><p class="subtle">Usá la copia de prueba hasta completar la verificación.</p>
 <label for="target">Planilla de Google Sheets</label><input id="target" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url" autocomplete="off">
 <button class="primary" id="authorize" type="button">Conectar con Google</button>
 <p id="connectionStatus" class="subtle">La autorización se realiza directamente con Google. No se guarda tu contraseña.</p>
 <button id="demo" class="secondary" type="button">Volver al modo prueba</button>
 </div>
-<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">Los movimientos de prueba se guardan solamente en este navegador. Cuando se conecte una planilla, los pendientes quedan separados por planilla.</p><a href="privacy.html" class="link">Privacidad</a></div>
+<div class="card"><h2>Sincronización</h2><p id="pendingInfo" class="subtle"></p><div id="waiting"></div><button id="retry" class="secondary" type="button">Sincronizar pendientes</button><p class="subtle">Los movimientos de prueba se guardan solamente en este navegador. Cuando se conecte una planilla, los pendientes quedan separados por planilla.</p><a href="privacy.html" class="link">Privacidad</a> · MiCaja 0.2</div>
 </section>
 </main>
 <nav class="bottom" aria-label="Navegación principal"><button class="nav active" data-open="load" aria-current="page"><span>＋</span>Cargar</button><button class="nav" data-open="history"><span>≡</span>Movimientos</button><button class="nav" data-open="settings"><span>⚙</span>Conexión</button></nav>
