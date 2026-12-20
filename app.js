@@ -47,6 +47,9 @@ let folded=get("folded",false);
 const systemDark=window.matchMedia("(prefers-color-scheme: dark)");
 function theme(){
  const dark=$("theme").value==="dark"||($("theme").value==="auto"&&systemDark.matches);
+ $("quickTheme").textContent=dark?"☀️":"🌙";
+ $("quickTheme").title=dark?"Cambiar a modo claro":"Cambiar a modo oscuro";
+ $("quickTheme").setAttribute("aria-label",$("quickTheme").title);
  document.documentElement.dataset.theme=dark?"dark":"light";
  document.querySelector('meta[name="theme-color"]').content=dark?"#101917":"#f3f7f4";
 }
@@ -187,7 +190,7 @@ async function save(e){
  }catch(err){formMessage(old?err.message:(pend().some(x=>x.entry.id===data.id)?"Quedó pendiente. No lo cargues de nuevo: sincronizá desde Ajustes. "+err.message:err.message),true);}
  finally{setBusy(false);}
 }
-function beginEdit(e){if(busy||e.pending)return;editing=e;type=e.type;chooseType(type);$("date").value=C.iso(e.date);$("amount").value=String(e.amount).replace(".",",");$("detail").value=e.detail;updateOptions(e.cat,e.medium);formMessage();show("load");}
+function beginEdit(e){if(busy||e.pending)return;editing=e;type=e.type;chooseType(type);$("date").value=C.iso(e.date);$("amount").value=groupAmount(e.amount.toFixed(2).replace(".",","));$("detail").value=e.detail;updateOptions(e.cat,e.medium);formMessage();show("load");}
 async function removeEntry(e){
  if(busy||e.pending||!confirm("¿Borrar "+e.cat+" por "+price(e.amount)+"?"))return;
  setBusy(true);try{
@@ -212,7 +215,36 @@ $("details").onclick=()=>{selectPeriod($("year").value,$("month").value);show("h
 if(target&&get("mode","cloud")==="cloud"){mode="cloud";items=[];config={Gasto:[],Ingreso:[],medium:[]};}resetForm(false);render();
 window.addEventListener("storage",e=>{if(e.key==="mc_demo"&&mode==="demo"&&!busy){items=get("demo",[]);render();}if(e.key==="mc_queue"&&!busy)render();});
 $("mask").onclick=()=>{masked=!masked;put("masked",masked);render()};
-$("amount").onblur=()=>{const field=$("amount");try{field.value=C.amount(field.value).toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2})}catch{}};
-$("amount").onfocus=()=>{const field=$("amount");if(/^\d{1,3}(\.\d{3})+,\d{2}$/.test(field.value))field.value=field.value.replace(/\./g,"")};
+function groupAmount(raw){
+ const [integer,decimal]=raw.split(",");
+ return (integer||"0").replace(/\B(?=(\d{3})+(?!\d))/g,".")+(decimal===undefined?"":","+decimal);
+}
+const amt=$("amount");
+let previousAmount="";
+amt.onbeforeinput=e=>{
+ previousAmount=amt.value;
+ const i=amt.selectionStart,j=amt.selectionEnd;
+ if(i!==j)return;
+ if(e.inputType==="deleteContentBackward"&&amt.value[i-1]===".")amt.setSelectionRange(Math.max(0,i-2),i);
+ if(e.inputType==="deleteContentForward"&&amt.value[i]===".")amt.setSelectionRange(i,i+2);
+};
+amt.oninput=e=>{
+ let s=amt.value,pos=amt.selectionStart;
+ if(!s)return;
+ if(e.inputType==="insertText"&&e.data==="."&&s[pos-1]===".")s=s.slice(0,pos-1)+","+s.slice(pos);
+ if(e.inputType==="insertFromPaste"){
+ s=s.trim().replace(/^\$\s*/,"");pos=s.length;
+ if(s.includes(".")&&!/^\d{1,3}(\.\d{3})+(,\d{0,2})?$/.test(s)){amt.value=previousAmount;formMessage("Pegá el importe con coma decimal, por ejemplo 1.234,56.",true);return;}
+ }
+ const raw=s.replace(/\./g,"");
+ if(!/^\d{0,13}(,\d{0,2})?$/.test(raw)){amt.value=previousAmount;formMessage("Usá hasta dos decimales después de la coma.",true);return}
+ formMessage();
+ let count=s.slice(0,pos).replace(/\./g,"").length+(raw.startsWith(",")?1:0);
+ amt.value=raw?groupAmount(raw):"";
+ let at=0;while(count&&at<amt.value.length){if(amt.value[at++]!==".")count--}
+ amt.setSelectionRange(at,at);
+};
+amt.onblur=()=>{try{amt.value=groupAmount(C.amount(amt.value.replace(/,$/,"")).toFixed(2).replace(".",","))}catch{}};
+$("quickTheme").onclick=()=>{$("theme").value=document.documentElement.dataset.theme==="dark"?"light":"dark";$("theme").onchange()};
 window.addEventListener("online",()=>{if(mode==="cloud"&&pend().length&&!busy){if(token&&Date.now()<expiry)sync();else message("Internet disponible. Reconectá Google para sincronizar.",true)}});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
